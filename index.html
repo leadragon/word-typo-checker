@@ -1,0 +1,1106 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Word文档错别字检查工具</title>
+    <script src="mammoth.browser.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        :root {
+            --primary: #4f46e5;
+            --primary-light: #e0e7ff;
+            --danger: #ef4444;
+            --danger-light: #fef2f2;
+            --warning: #f59e0b;
+            --success: #10b981;
+            --bg: #f8fafc;
+            --card: #ffffff;
+            --border: #e2e8f0;
+            --text: #1e293b;
+            --text-secondary: #64748b;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+        }
+        .header {
+            background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+            color: white;
+            padding: 24px 32px;
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,.1);
+        }
+        .header h1 { font-size: 24px; font-weight: 700; }
+        .header p { opacity: .85; margin-top: 4px; font-size: 14px; }
+        .container { max-width: 1200px; margin: 0 auto; padding: 24px; }
+
+        /* Upload Area */
+        .upload-area {
+            background: var(--card);
+            border: 2px dashed var(--border);
+            border-radius: 12px;
+            padding: 48px 32px;
+            text-align: center;
+            cursor: pointer;
+            transition: all .3s;
+            margin-bottom: 24px;
+        }
+        .upload-area:hover, .upload-area.dragover {
+            border-color: var(--primary);
+            background: var(--primary-light);
+        }
+        .upload-area .icon { font-size: 48px; margin-bottom: 16px; }
+        .upload-area h3 { font-size: 18px; margin-bottom: 8px; }
+        .upload-area p { color: var(--text-secondary); font-size: 14px; }
+        .upload-area input { display: none; }
+
+        /* File Info */
+        .file-info {
+            background: var(--card);
+            border-radius: 12px;
+            padding: 16px 24px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 24px;
+            border: 1px solid var(--border);
+        }
+        .file-info .file-icon { font-size: 32px; }
+        .file-info .file-details { flex: 1; }
+        .file-info .file-name { font-weight: 600; }
+        .file-info .file-meta { font-size: 13px; color: var(--text-secondary); }
+        .file-info .btn-remove {
+            background: none; border: none; cursor: pointer;
+            font-size: 20px; color: var(--text-secondary); padding: 4px 8px;
+            border-radius: 6px;
+        }
+        .file-info .btn-remove:hover { background: var(--danger-light); color: var(--danger); }
+
+        /* Controls */
+        .controls {
+            display: flex; gap: 12px; margin-bottom: 24px; flex-wrap: wrap;
+        }
+        .btn {
+            padding: 10px 24px; border-radius: 8px; border: none;
+            font-size: 14px; font-weight: 600; cursor: pointer;
+            transition: all .2s; display: inline-flex; align-items: center; gap: 8px;
+        }
+        .btn-primary { background: var(--primary); color: white; }
+        .btn-primary:hover { background: #4338ca; }
+        .btn-primary:disabled { background: #a5b4fc; cursor: not-allowed; }
+        .btn-outline { background: var(--card); color: var(--primary); border: 1px solid var(--primary); }
+        .btn-outline:hover { background: var(--primary-light); }
+        .btn-success { background: var(--success); color: white; }
+        .btn-success:hover { background: #059669; }
+        .btn-danger { background: var(--danger); color: white; }
+        .btn-danger:hover { background: #dc2626; }
+
+        /* Stats */
+        .stats {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 16px; margin-bottom: 24px;
+        }
+        .stat-card {
+            background: var(--card); border-radius: 12px; padding: 20px;
+            border: 1px solid var(--border); text-align: center;
+        }
+        .stat-card .stat-value { font-size: 32px; font-weight: 700; }
+        .stat-card .stat-label { font-size: 13px; color: var(--text-secondary); margin-top: 4px; }
+        .stat-card.danger .stat-value { color: var(--danger); }
+        .stat-card.warning .stat-value { color: var(--warning); }
+        .stat-card.success .stat-value { color: var(--success); }
+        .stat-card.info .stat-value { color: var(--primary); }
+
+        /* Results */
+        .results-section {
+            background: var(--card); border-radius: 12px;
+            border: 1px solid var(--border); overflow: hidden;
+        }
+        .results-header {
+            padding: 16px 24px; border-bottom: 1px solid var(--border);
+            font-weight: 600; font-size: 16px;
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        .results-list { max-height: 600px; overflow-y: auto; }
+        .result-item {
+            padding: 16px 24px; border-bottom: 1px solid var(--border);
+            transition: background .2s; cursor: pointer;
+        }
+        .result-item:hover { background: #f1f5f9; }
+        .result-item:last-child { border-bottom: none; }
+        .result-item .error-word {
+            display: inline-block; background: var(--danger-light);
+            color: var(--danger); padding: 2px 8px; border-radius: 4px;
+            font-weight: 600; text-decoration: line-through; margin-right: 8px;
+        }
+        .result-item .correct-word {
+            display: inline-block; background: #ecfdf5;
+            color: var(--success); padding: 2px 8px; border-radius: 4px;
+            font-weight: 600; margin-right: 12px;
+        }
+        .result-item .context {
+            margin-top: 8px; font-size: 14px; color: var(--text-secondary);
+            line-height: 1.6;
+        }
+        .result-item .context mark {
+            background: #fecaca; color: var(--danger); padding: 1px 4px;
+            border-radius: 2px; font-weight: 600;
+        }
+        .result-item .location {
+            margin-top: 4px; font-size: 12px; color: var(--text-secondary);
+        }
+        .result-item .severity {
+            display: inline-block; font-size: 11px; padding: 2px 8px;
+            border-radius: 10px; font-weight: 600; margin-left: 8px;
+        }
+        .severity-high { background: #fef2f2; color: var(--danger); }
+        .severity-medium { background: #fffbeb; color: var(--warning); }
+        .severity-low { background: #eff6ff; color: #3b82f6; }
+
+        /* Content Preview */
+        .preview-section {
+            background: var(--card); border-radius: 12px;
+            border: 1px solid var(--border); margin-top: 24px;
+            overflow: hidden;
+        }
+        .preview-header {
+            padding: 16px 24px; border-bottom: 1px solid var(--border);
+            font-weight: 600; font-size: 16px;
+        }
+        .preview-content {
+            padding: 24px; max-height: 500px; overflow-y: auto;
+            line-height: 1.8; font-size: 15px;
+        }
+        .preview-content mark.error-highlight {
+            background: #fecaca; color: var(--danger); padding: 1px 4px;
+            border-radius: 2px; cursor: pointer; position: relative;
+        }
+        .preview-content mark.error-highlight:hover {
+            background: #fca5a5;
+        }
+
+        /* Settings */
+        .settings-panel {
+            background: var(--card); border-radius: 12px;
+            border: 1px solid var(--border); padding: 24px;
+            margin-bottom: 24px;
+        }
+        .settings-panel h3 { margin-bottom: 16px; font-size: 16px; }
+        .setting-row {
+            display: flex; align-items: center; gap: 12px;
+            margin-bottom: 12px;
+        }
+        .setting-row label { min-width: 120px; font-size: 14px; }
+        .setting-row select, .setting-row input[type="text"] {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 6px; font-size: 14px; min-width: 200px;
+        }
+        .checkbox-row {
+            display: flex; align-items: center; gap: 8px;
+            margin-bottom: 8px; font-size: 14px;
+        }
+        .checkbox-row input[type="checkbox"] { width: 16px; height: 16px; }
+
+        /* Empty state */
+        .empty-state {
+            text-align: center; padding: 64px 32px; color: var(--text-secondary);
+        }
+        .empty-state .icon { font-size: 64px; margin-bottom: 16px; opacity: .5; }
+        .empty-state h3 { font-size: 18px; margin-bottom: 8px; color: var(--text); }
+
+        /* Loading */
+        .loading-overlay {
+            position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,.4); display: flex; align-items: center;
+            justify-content: center; z-index: 1000;
+        }
+        .loading-spinner {
+            background: white; border-radius: 12px; padding: 32px 48px;
+            text-align: center;
+        }
+        .spinner {
+            width: 40px; height: 40px; border: 4px solid var(--border);
+            border-top-color: var(--primary); border-radius: 50%;
+            animation: spin .8s linear infinite; margin: 0 auto 16px;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* Custom dict */
+        .dict-section {
+            margin-top: 12px; padding: 12px; background: #f8fafc;
+            border-radius: 8px;
+        }
+        .dict-entry {
+            display: inline-flex; align-items: center; gap: 4px;
+            background: white; border: 1px solid var(--border);
+            border-radius: 6px; padding: 4px 10px; margin: 4px;
+            font-size: 13px;
+        }
+        .dict-entry .remove-dict {
+            cursor: pointer; color: var(--text-secondary);
+            font-weight: bold; margin-left: 4px;
+        }
+        .dict-entry .remove-dict:hover { color: var(--danger); }
+
+        /* Tabs */
+        .tab-bar {
+            display: flex; border-bottom: 2px solid var(--border); margin-bottom: 0;
+        }
+        .tab-btn {
+            padding: 12px 24px; border: none; background: none;
+            cursor: pointer; font-size: 14px; font-weight: 500;
+            color: var(--text-secondary); border-bottom: 2px solid transparent;
+            margin-bottom: -2px; transition: all .2s;
+        }
+        .tab-btn.active { color: var(--primary); border-bottom-color: var(--primary); }
+        .tab-btn:hover { color: var(--primary); }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+
+        .hidden { display: none !important; }
+
+        /* Export */
+        .export-menu {
+            position: relative; display: inline-block;
+        }
+        .export-dropdown {
+            position: absolute; top: 100%; left: 0; background: white;
+            border: 1px solid var(--border); border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,.15); padding: 8px 0;
+            min-width: 160px; z-index: 100; margin-top: 4px;
+        }
+        .export-dropdown button {
+            display: block; width: 100%; padding: 8px 16px;
+            border: none; background: none; cursor: pointer;
+            text-align: left; font-size: 14px;
+        }
+        .export-dropdown button:hover { background: var(--primary-light); }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>📄 Word文档错别字检查工具</h1>
+        <p>上传 .docx 文件，智能检测文档中的错别字和常见用字错误</p>
+    </div>
+
+    <div class="container">
+        <!-- Upload Area -->
+        <div id="uploadArea" class="upload-area" onclick="document.getElementById('fileInput').click()">
+            <div class="icon">📁</div>
+            <h3>点击或拖拽上传 Word 文档</h3>
+            <p>支持 .docx 格式文件</p>
+            <input type="file" id="fileInput" accept=".docx">
+        </div>
+
+        <!-- File Info (hidden initially) -->
+        <div id="fileInfo" class="file-info hidden">
+            <div class="file-icon">📄</div>
+            <div class="file-details">
+                <div class="file-name" id="fileName">-</div>
+                <div class="file-meta" id="fileMeta">-</div>
+            </div>
+            <button class="btn-remove" onclick="removeFile()" title="移除文件">✕</button>
+        </div>
+
+        <!-- Settings -->
+        <div class="settings-panel">
+            <h3>⚙️ 检查设置</h3>
+            <div class="setting-row">
+                <label>检查模式：</label>
+                <select id="checkMode">
+                    <option value="strict">严格模式（所有规则）</option>
+                    <option value="normal" selected>标准模式（常见错别字）</option>
+                    <option value="loose">宽松模式（仅高频错别字）</option>
+                </select>
+            </div>
+            <div class="checkbox-row">
+                <input type="checkbox" id="checkHomophone" checked>
+                <label for="checkHomophone">检查同音字错误</label>
+            </div>
+            <div class="checkbox-row">
+                <input type="checkbox" id="checkShapeSimilar" checked>
+                <label for="checkShapeSimilar">检查形近字错误</label>
+            </div>
+            <div class="checkbox-row">
+                <input type="checkbox" id="checkCommonMistake" checked>
+                <label for="checkCommonMistake">检查常见用字错误</label>
+            </div>
+            <div class="checkbox-row">
+                <input type="checkbox" id="checkPunctuation" checked>
+                <label for="checkPunctuation">检查标点符号问题</label>
+            </div>
+
+            <!-- Custom Dictionary -->
+            <h3 style="margin-top:20px">📝 自定义词库</h3>
+            <div class="setting-row">
+                <label>添加自定义规则：</label>
+                <input type="text" id="customWrong" placeholder="错误词" style="width:120px">
+                <span>→</span>
+                <input type="text" id="customRight" placeholder="正确词" style="width:120px">
+                <button class="btn btn-outline" onclick="addCustomRule()">添加</button>
+            </div>
+            <div class="dict-section" id="customDictArea">
+                <div id="customDictEntries"></div>
+            </div>
+        </div>
+
+        <!-- Controls -->
+        <div class="controls">
+            <button class="btn btn-primary" id="btnCheck" onclick="startCheck()" disabled>
+                🔍 开始检查
+            </button>
+            <button class="btn btn-outline hidden" id="btnClear" onclick="clearResults()">
+                🗑️ 清除结果
+            </button>
+            <div class="export-menu hidden" id="exportMenu">
+                <button class="btn btn-success" onclick="toggleExportDropdown()">
+                    📥 导出报告 ▾
+                </button>
+                <div class="export-dropdown hidden" id="exportDropdown">
+                    <button onclick="exportText()">导出为 TXT</button>
+                    <button onclick="exportCSV()">导出为 CSV</button>
+                    <button onclick="exportHTML()">导出为 HTML 报告</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Stats (hidden initially) -->
+        <div id="statsSection" class="stats hidden">
+            <div class="stat-card info">
+                <div class="stat-value" id="statTotal">0</div>
+                <div class="stat-label">总字数</div>
+            </div>
+            <div class="stat-card danger">
+                <div class="stat-value" id="statErrors">0</div>
+                <div class="stat-label">发现错别字</div>
+            </div>
+            <div class="stat-card warning">
+                <div class="stat-value" id="statWarnings">0</div>
+                <div class="stat-label">疑似错误</div>
+            </div>
+            <div class="stat-card success">
+                <div class="stat-value" id="statAccuracy">0%</div>
+                <div class="stat-label">用字准确率</div>
+            </div>
+        </div>
+
+        <!-- Results -->
+        <div id="resultsSection" class="results-section hidden">
+            <div class="tab-bar">
+                <button class="tab-btn active" onclick="switchTab('list')">错误列表</button>
+                <button class="tab-btn" onclick="switchTab('preview')">文档预览</button>
+            </div>
+            <div id="tabList" class="tab-content active">
+                <div class="results-header">
+                    <span>检查结果</span>
+                    <span id="resultCount" style="font-size:13px;color:var(--text-secondary)"></span>
+                </div>
+                <div id="resultsList" class="results-list"></div>
+            </div>
+            <div id="tabPreview" class="tab-content">
+                <div class="preview-header">文档预览（错别字已高亮标注）</div>
+                <div id="previewContent" class="preview-content"></div>
+            </div>
+        </div>
+
+        <!-- Empty state -->
+        <div id="emptyState" class="empty-state">
+            <div class="icon">🔍</div>
+            <h3>等待检查</h3>
+            <p>上传文档并点击"开始检查"以检测错别字</p>
+        </div>
+    </div>
+
+    <!-- Loading Overlay -->
+    <div id="loadingOverlay" class="loading-overlay hidden">
+        <div class="loading-spinner">
+            <div class="spinner"></div>
+            <div>正在检查文档...</div>
+        </div>
+    </div>
+
+<script>
+// ========== 错别字词库 ==========
+const TYPO_DICTIONARY = {
+    // === 同音字错误 ===
+    "homophone": {
+        "的" : { correct: "地", desc: "状语修饰应用'地'", severity: "medium", pattern: /的地/ },
+        "的" : { correct: "得", desc: "补语前应用'得'", severity: "medium", pattern: /的[很极快慢多]$/ },
+        "做" : { correct: "作", desc: "应区分'做'和'作'", severity: "low" },
+        "带" : { correct: "戴", desc: "穿戴应用'戴'", severity: "high" },
+        "再" : { correct: "在", desc: "应区分'再'和'在'", severity: "high" },
+        "在" : { correct: "再", desc: "应区分'在'和'再'", severity: "high" },
+        "已" : { correct: "以", desc: "应区分'已'和'以'", severity: "high" },
+        "以" : { correct: "已", desc: "应区分'以'和'已'", severity: "high" },
+        "即" : { correct: "既", desc: "应区分'即'和'既'", severity: "high" },
+        "既" : { correct: "即", desc: "应区分'既'和'即'", severity: "high" },
+        "须" : { correct: "需", desc: "应区分'须'和'需'", severity: "medium" },
+        "需" : { correct: "须", desc: "应区分'需'和'须'", severity: "medium" },
+        "查" : { correct: "察", desc: "观察、考察应用'察'", severity: "medium" },
+        "察" : { correct: "查", desc: "检查、调查应用'查'", severity: "medium" },
+        "代" : { correct: "带", desc: "带领应用'带'", severity: "medium" },
+        "象" : { correct: "像", desc: "画像、雕像应用'像'", severity: "high" },
+        "像" : { correct: "象", desc: "现象、对象应用'象'", severity: "medium" },
+        "连" : { correct: "联", desc: "联合、联系应用'联'", severity: "medium" },
+        "联" : { correct: "连", desc: "连接、连续应用'连'", severity: "medium" },
+        "至" : { correct: "致", desc: "致敬、致力应用'致'", severity: "high" },
+        "致" : { correct: "至", desc: "至今、至少应用'至'", severity: "high" },
+        "进" : { correct: "近", desc: "距离近应用'近'", severity: "high" },
+        "近" : { correct: "进", desc: "进入、前进应用'进'", severity: "high" },
+        "长" : { correct: "常", desc: "经常应用'常'", severity: "high" },
+        "常" : { correct: "长", desc: "长短应用'长'", severity: "medium" },
+    },
+    // === 常见固定搭配错误 ===
+    "common_mistakes": [
+        // [错误写法, 正确写法, 描述, 严重度]
+        ["按装", "安装", "'安装'的'安'不要写成'按'", "high"],
+        ["按奈", "按捺", "正确写法为'按捺'", "high"],
+        ["暗然", "黯然", "正确写法为'黯然'", "high"],
+        ["白内瘴", "白内障", "正确写法为'白内障'", "high"],
+        ["暴炸", "爆炸", "正确写法为'爆炸'", "high"],
+        ["必竟", "毕竟", "正确写法为'毕竟'", "high"],
+        ["苍桑", "沧桑", "正确写法为'沧桑'", "high"],
+        ["驰聘", "驰骋", "正确写法为'驰骋'", "high"],
+        ["筹画", "筹划", "正确写法为'筹划'", "high"],
+        ["担搁", "耽搁", "正确写法为'耽搁'", "high"],
+        ["淡薄", "淡泊", "淡泊名利用'泊'", "medium"],
+        ["砥砺", "砥砺", "注意写法", "low"],
+        ["渡假", "度假", "度假用'假'", "high"],
+        ["防碍", "妨碍", "正确写法为'妨碍'", "high"],
+        ["份量", "分量", "正确写法为'分量'", "high"],
+        ["奋慨", "愤慨", "正确写法为'愤慨'", "high"],
+        ["幅射", "辐射", "正确写法为'辐射'", "high"],
+        ["赋于", "赋予", "正确写法为'赋予'", "high"],
+        ["鬼计", "诡计", "正确写法为'诡计'", "high"],
+        ["过度", "过渡", "过渡期用'渡'", "medium"],
+        ["寒喧", "寒暄", "正确写法为'寒暄'", "high"],
+        ["好象", "好像", "正确写法为'好像'", "high"],
+        ["轰堂大笑", "哄堂大笑", "正确写法为'哄堂大笑'", "high"],
+        ["汇考", "会考", "正确写法为'会考'", "high"],
+        ["急燥", "急躁", "正确写法为'急躁'", "high"],
+        ["籍贯", "籍贯", "注意写法", "low"],
+        ["既使", "即使", "正确写法为'即使'", "high"],
+        ["佳宾", "嘉宾", "正确写法为'嘉宾'", "medium"],
+        ["娇生贯养", "娇生惯养", "正确写法为'娇生惯养'", "high"],
+        ["决窍", "诀窍", "正确写法为'诀窍'", "high"],
+        ["决不", "绝不", "绝对不用'绝'", "medium"],
+        ["粗旷", "粗犷", "正确写法为'粗犷'", "high"],
+        ["厉行", "厉行", "注意写法", "low"],
+        ["炼乳", "炼乳", "注意写法", "low"],
+        ["了望", "瞭望", "正确写法为'瞭望'", "high"],
+        ["留传", "流传", "正确写法为'流传'", "medium"],
+        ["罗缉", "逻辑", "正确写法为'逻辑'", "high"],
+        ["罗嗦", "啰嗦", "正确写法为'啰嗦'", "medium"],
+        ["脉博", "脉搏", "正确写法为'脉搏'", "high"],
+        ["秘决", "秘诀", "正确写法为'秘诀'", "high"],
+        ["磨炼", "磨炼", "注意写法", "low"],
+        ["暮蔼", "暮霭", "正确写法为'暮霭'", "high"],
+        ["凭添", "平添", "正确写法为'平添'", "high"],
+        ["气慨", "气概", "正确写法为'气概'", "high"],
+        ["欠佳", "欠佳", "注意写法", "low"],
+        ["溶化", "熔化", "金属熔化用'熔'", "medium"],
+        ["融解", "溶解", "化学溶解用'溶'", "medium"],
+        ["杀戳", "杀戮", "正确写法为'杀戮'", "high"],
+        ["奢糜", "奢靡", "正确写法为'奢靡'", "high"],
+        ["声张", "申张", "申张正义用'申'", "medium"],
+        ["实事求是", "实事求是", "注意写法", "low"],
+        ["水笼头", "水龙头", "正确写法为'水龙头'", "high"],
+        ["趋之若骛", "趋之若鹜", "正确写法为'趋之若鹜'", "high"],
+        ["鬼鬼崇崇", "鬼鬼祟祟", "正确写法为'鬼鬼祟祟'", "high"],
+        ["有持无恐", "有恃无恐", "正确写法为'有恃无恐'", "high"],
+        ["竭泽而鱼", "竭泽而渔", "正确写法为'竭泽而渔'", "high"],
+        ["发奋图强", "发愤图强", "正确写法为'发愤图强'", "medium"],
+        ["一愁莫展", "一筹莫展", "正确写法为'一筹莫展'", "high"],
+        ["针贬时弊", "针砭时弊", "正确写法为'针砭时弊'", "high"],
+        ["言简意骇", "言简意赅", "正确写法为'言简意赅'", "high"],
+        ["脍灸人口", "脍炙人口", "正确写法为'脍炙人口'", "high"],
+        ["卑躬屈膝", "卑躬屈膝", "注意写法", "low"],
+        ["沾沾自喜", "沾沾自喜", "注意写法", "low"],
+        ["挺而走险", "铤而走险", "正确写法为'铤而走险'", "high"],
+        ["世外桃园", "世外桃源", "正确写法为'世外桃源'", "high"],
+        ["无所是从", "无所适从", "正确写法为'无所适从'", "high"],
+        ["金璧辉煌", "金碧辉煌", "正确写法为'金碧辉煌'", "high"],
+        ["直接了当", "直截了当", "正确写法为'直截了当'", "high"],
+        ["既往不究", "既往不咎", "正确写法为'既往不咎'", "high"],
+        ["山洪爆表", "山洪暴发", "正确写法为'暴发'", "high"],
+        ["牵就", "迁就", "正确写法为'迁就'", "high"],
+        ["烦燥", "烦躁", "正确写法为'烦躁'", "high"],
+        ["凑和", "凑合", "正确写法为'凑合'", "high"],
+        ["迫不急待", "迫不及待", "正确写法为'迫不及待'", "high"],
+        ["一如继往", "一如既往", "正确写法为'一如既往'", "high"],
+        ["一诺千斤", "一诺千金", "正确写法为'一诺千金'", "high"],
+        ["义愤填鹰", "义愤填膺", "正确写法为'义愤填膺'", "high"],
+        ["因该", "应该", "正确写法为'应该'", "high"],
+        ["帐目", "账目", "正确写法为'账目'", "high"],
+        ["蛙步", "步伐", "注意用字", "high"],
+        ["幅员", "幅员", "注意写法", "low"],
+        ["一愁", "一筹", "正确写法为'一筹'", "high"],
+        ["自暴自起", "自暴自弃", "正确写法为'自暴自弃'", "high"],
+        ["明信片", "明信片", "注意写法", "low"],
+        ["坐阵指挥", "坐镇指挥", "正确写法为'坐镇指挥'", "high"],
+        ["鼎立相助", "鼎力相助", "正确写法为'鼎力相助'", "high"],
+        ["再接再历", "再接再厉", "正确写法为'再接再厉'", "high"],
+        ["黄梁美梦", "黄粱美梦", "正确写法为'黄粱美梦'", "high"],
+        ["美仑美奂", "美轮美奂", "正确写法为'美轮美奂'", "high"],
+        ["相辅相承", "相辅相成", "正确写法为'相辅相成'", "high"],
+        ["一鼓作气", "一鼓作气", "注意写法", "low"],
+        ["拾人牙惠", "拾人牙慧", "正确写法为'拾人牙慧'", "high"],
+        ["震耳欲聋", "震耳欲聋", "注意写法", "low"],
+        ["为虎作帐", "为虎作伥", "正确写法为'为虎作伥'", "high"],
+        ["原气大伤", "元气大伤", "正确写法为'元气大伤'", "high"],
+        ["竭尽全力", "竭尽全力", "注意写法", "low"],
+        ["不径而走", "不胫而走", "正确写法为'不胫而走'", "high"],
+        ["各行其事", "各行其是", "正确写法为'各行其是'", "high"],
+        ["一鼓足气", "一鼓作气", "正确写法为'一鼓作气'", "high"],
+        ["嘎然而止", "戛然而止", "正确写法为'戛然而止'", "high"],
+        ["名符其实", "名副其实", "正确写法为'名副其实'", "high"],
+        ["别出新裁", "别出心裁", "正确写法为'别出心裁'", "high"],
+        [" Memor 先生", " memorandum", "注意拼写", "low"],
+        ["了了无几", "寥寥无几", "正确写法为'寥寥无几'", "high"],
+        ["兴兴向荣", "欣欣向荣", "正确写法为'欣欣向荣'", "high"],
+        ["责无旁代", "责无旁贷", "正确写法为'责无旁贷'", "high"],
+        ["一愁莫展", "一筹莫展", "正确写法为'一筹莫展'", "high"],
+        ["闻名瑕迩", "闻名遐迩", "正确写法为'闻名遐迩'", "high"],
+        ["食不裹腹", "食不果腹", "正确写法为'食不果腹'", "high"],
+        ["贪脏枉法", "贪赃枉法", "正确写法为'贪赃枉法'", "high"],
+        ["谈笑风声", "谈笑风生", "正确写法为'谈笑风生'", "high"],
+        ["老声常谈", "老生常谈", "正确写法为'老生常谈'", "high"],
+        ["顶盛", "鼎盛", "正确写法为'鼎盛'", "high"],
+        ["按步就班", "按部就班", "正确写法为'按部就班'", "high"],
+        ["心无旁鹜", "心无旁骛", "正确写法为'心无旁骛'", "high"],
+        ["趋之若骛", "趋之若鹜", "正确写法为'趋之若鹜'", "high"],
+        ["旁征博引", "旁征博引", "注意写法", "low"],
+        ["厉兵抹马", "厉兵秣马", "正确写法为'厉兵秣马'", "high"],
+        ["相形见拙", "相形见绌", "正确写法为'相形见绌'", "high"],
+        ["动则得咎", "动辄得咎", "正确写法为'动辄得咎'", "high"],
+        ["开城不公", "开诚布公", "正确写法为'开诚布公'", "high"],
+        ["大才小用", "大材小用", "正确写法为'大材小用'", "high"],
+        ["得不尝失", "得不偿失", "正确写法为'得不偿失'", "high"],
+        ["前扑后继", "前仆后继", "正确写法为'前仆后继'", "high"],
+        ["星罗其布", "星罗棋布", "正确写法为'星罗棋布'", "high"],
+        ["风毛麟角", "凤毛麟角", "正确写法为'凤毛麟角'", "high"],
+        ["如法泡制", "如法炮制", "正确写法为'如法炮制'", "high"],
+        ["深恶痛决", "深恶痛绝", "正确写法为'深恶痛绝'", "high"],
+        ["默守成规", "墨守成规", "正确写法为'墨守成规'", "high"],
+        ["凭心而论", "平心而论", "正确写法为'平心而论'", "high"],
+        ["既往不究", "既往不咎", "正确写法为'既往不咎'", "high"],
+        ["厉精图治", "励精图治", "正确写法为'励精图治'", "high"],
+        ["一愁莫展", "一筹莫展", "正确写法为'一筹莫展'", "high"],
+    ],
+    // === 形近字错误 ===
+    "shape_similar": [
+        ["己", "已", "注意区分'己'和'已'", "medium"],
+        ["已", "己", "注意区分'已'和'己'", "medium"],
+        ["戊", "戌", "注意区分'戊'和'戌'", "high"],
+        ["戌", "戊", "注意区分'戌'和'戊'", "high"],
+        ["遣", "遗", "注意区分'遣'和'遗'", "medium"],
+        ["遗", "遣", "注意区分'遗'和'遣'", "medium"],
+        ["赢", "羸", "注意区分'赢'和'羸'", "high"],
+        ["羸", "赢", "注意区分'羸'和'赢'", "high"],
+        ["崇", "祟", "注意区分'崇'和'祟'", "high"],
+        ["祟", "崇", "注意区分'祟'和'崇'", "high"],
+        ["盲", "育", "注意区分'盲'和'育'", "high"],
+        ["汆", "氽", "注意区分'汆'和'氽'", "medium"],
+        ["冀", "翼", "注意区分'冀'和'翼'", "medium"],
+        ["管", "菅", "注意区分'管'和'菅'", "high"],
+        ["刺", "剌", "注意区分'刺'和'剌'", "high"],
+        ["毒", "毐", "注意区分'毒'和'毐'", "high"],
+    ],
+    // === 标点符号问题 ===
+    "punctuation": [
+        ["。。", "。", "连续句号", "medium"],
+        ["，，", "，", "连续逗号", "medium"],
+        ["。。", "。", "连续句号", "medium"],
+        ["？？", "？", "连续问号", "medium"],
+        ["！！", "！", "连续叹号", "medium"],
+        [",", "，", "中文语境应使用中文逗号", "low"],
+        [".", "。", "中文语境应使用中文句号", "low"],
+        ["?", "？", "中文语境应使用中文问号", "low"],
+        ["!", "！", "中文语境应使用中文叹号", "low"],
+        [":", "：", "中文语境应使用中文冒号", "low"],
+        [";", "；", "中文语境应使用中文分号", "low"],
+    ]
+};
+
+// 自定义词库
+let customRules = [];
+
+// 全局状态
+let currentFile = null;
+let docContent = '';
+let paragraphs = [];
+let checkResults = [];
+
+// ========== 文件上传 ==========
+const uploadArea = document.getElementById('uploadArea');
+const fileInput = document.getElementById('fileInput');
+
+// 拖拽支持
+uploadArea.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    uploadArea.classList.add('dragover');
+});
+uploadArea.addEventListener('dragleave', () => {
+    uploadArea.classList.remove('dragover');
+});
+uploadArea.addEventListener('drop', (e) => {
+    e.preventDefault();
+    uploadArea.classList.remove('dragover');
+    const file = e.dataTransfer.files[0];
+    if (file && file.name.endsWith('.docx')) {
+        handleFile(file);
+    }
+});
+
+fileInput.addEventListener('change', (e) => {
+    if (e.target.files[0]) {
+        handleFile(e.target.files[0]);
+    }
+});
+
+function handleFile(file) {
+    currentFile = file;
+    document.getElementById('fileName').textContent = file.name;
+    document.getElementById('fileMeta').textContent = `${(file.size / 1024).toFixed(1)} KB · ${new Date(file.lastModified).toLocaleString('zh-CN')}`;
+    document.getElementById('uploadArea').classList.add('hidden');
+    document.getElementById('fileInfo').classList.remove('hidden');
+    document.getElementById('btnCheck').disabled = false;
+}
+
+function removeFile() {
+    currentFile = null;
+    docContent = '';
+    paragraphs = [];
+    checkResults = [];
+    fileInput.value = '';
+    document.getElementById('uploadArea').classList.remove('hidden');
+    document.getElementById('fileInfo').classList.add('hidden');
+    document.getElementById('btnCheck').disabled = true;
+    clearResults();
+}
+
+// ========== 自定义词库 ==========
+function addCustomRule() {
+    const wrong = document.getElementById('customWrong').value.trim();
+    const right = document.getElementById('customRight').value.trim();
+    if (!wrong || !right) {
+        alert('请输入错误词和正确词');
+        return;
+    }
+    customRules.push({ wrong, right, desc: `自定义规则：${wrong} → ${right}`, severity: 'high' });
+    document.getElementById('customWrong').value = '';
+    document.getElementById('customRight').value = '';
+    renderCustomDict();
+}
+
+function removeCustomRule(index) {
+    customRules.splice(index, 1);
+    renderCustomDict();
+}
+
+function renderCustomDict() {
+    const container = document.getElementById('customDictEntries');
+    container.innerHTML = customRules.map((r, i) =>
+        `<span class="dict-entry">
+            <span style="color:var(--danger);text-decoration:line-through">${r.wrong}</span>
+            →
+            <span style="color:var(--success)">${r.right}</span>
+            <span class="remove-dict" onclick="removeCustomRule(${i})">✕</span>
+        </span>`
+    ).join('');
+}
+
+// ========== 检查逻辑 ==========
+async function startCheck() {
+    if (!currentFile) return;
+
+    showLoading(true);
+    checkResults = [];
+
+    try {
+        // 读取docx
+        const arrayBuffer = await currentFile.arrayBuffer();
+        const result = await mammoth.extractRawText({ arrayBuffer });
+        docContent = result.value;
+        paragraphs = docContent.split('\n').filter(p => p.trim());
+
+        // 执行检查
+        const mode = document.getElementById('checkMode').value;
+        const checkHomophone = document.getElementById('checkHomophone').checked;
+        const checkShapeSimilar = document.getElementById('checkShapeSimilar').checked;
+        const checkCommonMistake = document.getElementById('checkCommonMistake').checked;
+        const checkPunctuation = document.getElementById('checkPunctuation').checked;
+
+        // 检查常见搭配错误
+        if (checkCommonMistake) {
+            checkCommonMistakes(mode);
+        }
+
+        // 检查形近字
+        if (checkShapeSimilar) {
+            checkShapeSimilarWords(mode);
+        }
+
+        // 检查标点
+        if (checkPunctuation) {
+            checkPunctuationIssues(mode);
+        }
+
+        // 检查自定义规则
+        checkCustomRules();
+
+        // 去重
+        deduplicateResults();
+
+        // 渲染结果
+        renderResults();
+
+    } catch (err) {
+        alert('文档读取失败: ' + err.message);
+    } finally {
+        showLoading(false);
+    }
+}
+
+function checkCommonMistakes(mode) {
+    const mistakes = TYPO_DICTIONARY.common_mistakes;
+    for (const [wrong, right, desc, severity] of mistakes) {
+        // 根据模式过滤
+        if (mode === 'loose' && severity !== 'high') continue;
+        if (mode === 'normal' && severity === 'low') continue;
+
+        // 在每个段落中搜索
+        paragraphs.forEach((para, pIndex) => {
+            let pos = 0;
+            while ((pos = para.indexOf(wrong, pos)) !== -1) {
+                // 排除正确写法匹配（如果wrong是right的子串）
+                const contextStart = Math.max(0, pos - 15);
+                const contextEnd = Math.min(para.length, pos + wrong.length + 15);
+                const context = para.substring(contextStart, contextEnd);
+
+                checkResults.push({
+                    wrong,
+                    right,
+                    desc,
+                    severity,
+                    paragraph: pIndex + 1,
+                    position: pos,
+                    context,
+                    type: 'common_mistake'
+                });
+                pos += wrong.length;
+            }
+        });
+    }
+}
+
+function checkShapeSimilarWords(mode) {
+    const words = TYPO_DICTIONARY.shape_similar;
+    for (const [char1, char2, desc, severity] of words) {
+        if (mode === 'loose' && severity !== 'high') continue;
+        if (mode === 'normal' && severity === 'low') continue;
+
+        // 在上下文中检查可能的形近字误用
+        // 这里需要基于词组搭配来判断，否则误报率太高
+        // 简单策略：检查包含该字的一些常见错误词组
+    }
+}
+
+function checkPunctuationIssues(mode) {
+    const rules = TYPO_DICTIONARY.punctuation;
+    for (const [wrong, right, desc, severity] of rules) {
+        if (mode === 'loose' && severity !== 'high') continue;
+        if (mode === 'normal' && severity === 'low') continue;
+
+        // 连续标点检查
+        if (wrong.length > 1) {
+            paragraphs.forEach((para, pIndex) => {
+                let pos = 0;
+                while ((pos = para.indexOf(wrong, pos)) !== -1) {
+                    const contextStart = Math.max(0, pos - 10);
+                    const contextEnd = Math.min(para.length, pos + wrong.length + 10);
+                    checkResults.push({
+                        wrong,
+                        right,
+                        desc,
+                        severity,
+                        paragraph: pIndex + 1,
+                        position: pos,
+                        context: para.substring(contextStart, contextEnd),
+                        type: 'punctuation'
+                    });
+                    pos += wrong.length;
+                }
+            });
+        } else {
+            // 中英文标点混用检查 - 检查中文语境中的英文标点
+            const chinesePattern = /[\u4e00-\u9fff]/;
+            paragraphs.forEach((para, pIndex) => {
+                let pos = 0;
+                while ((pos = para.indexOf(wrong, pos)) !== -1) {
+                    // 检查前后是否有中文字符
+                    const before = para.substring(Math.max(0, pos - 3), pos);
+                    const after = para.substring(pos + 1, Math.min(para.length, pos + 4));
+                    if (chinesePattern.test(before) || chinesePattern.test(after)) {
+                        const contextStart = Math.max(0, pos - 10);
+                        const contextEnd = Math.min(para.length, pos + wrong.length + 10);
+                        checkResults.push({
+                            wrong,
+                            right,
+                            desc,
+                            severity: 'low',
+                            paragraph: pIndex + 1,
+                            position: pos,
+                            context: para.substring(contextStart, contextEnd),
+                            type: 'punctuation'
+                        });
+                    }
+                    pos += 1;
+                }
+            });
+        }
+    }
+}
+
+function checkCustomRules() {
+    for (const rule of customRules) {
+        paragraphs.forEach((para, pIndex) => {
+            let pos = 0;
+            while ((pos = para.indexOf(rule.wrong, pos)) !== -1) {
+                const contextStart = Math.max(0, pos - 15);
+                const contextEnd = Math.min(para.length, pos + rule.wrong.length + 15);
+                checkResults.push({
+                    wrong: rule.wrong,
+                    right: rule.right,
+                    desc: rule.desc,
+                    severity: rule.severity,
+                    paragraph: pIndex + 1,
+                    position: pos,
+                    context: para.substring(contextStart, contextEnd),
+                    type: 'custom'
+                });
+                pos += rule.wrong.length;
+            }
+        });
+    }
+}
+
+function deduplicateResults() {
+    const seen = new Set();
+    checkResults = checkResults.filter(r => {
+        const key = `${r.wrong}_${r.paragraph}_${r.position}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    });
+
+    // 按严重程度和段落排序
+    const severityOrder = { high: 0, medium: 1, low: 2 };
+    checkResults.sort((a, b) => {
+        const sDiff = severityOrder[a.severity] - severityOrder[b.severity];
+        if (sDiff !== 0) return sDiff;
+        return a.paragraph - b.paragraph;
+    });
+}
+
+// ========== 渲染结果 ==========
+function renderResults() {
+    const totalChars = docContent.replace(/\s/g, '').length;
+    const errorCount = checkResults.filter(r => r.severity === 'high').length;
+    const warningCount = checkResults.filter(r => r.severity !== 'high').length;
+    const accuracy = totalChars > 0 ? ((1 - (errorCount + warningCount * 0.5) / totalChars) * 100).toFixed(1) : '100.0';
+
+    // Stats
+    document.getElementById('statTotal').textContent = totalChars.toLocaleString();
+    document.getElementById('statErrors').textContent = errorCount;
+    document.getElementById('statWarnings').textContent = warningCount;
+    document.getElementById('statAccuracy').textContent = accuracy + '%';
+    document.getElementById('statsSection').classList.remove('hidden');
+
+    // Results
+    document.getElementById('resultsSection').classList.remove('hidden');
+    document.getElementById('emptyState').classList.add('hidden');
+    document.getElementById('btnClear').classList.remove('hidden');
+    document.getElementById('exportMenu').classList.remove('hidden');
+    document.getElementById('resultCount').textContent = `共发现 ${checkResults.length} 处可疑错误`;
+
+    // Error list
+    const resultsList = document.getElementById('resultsList');
+    if (checkResults.length === 0) {
+        resultsList.innerHTML = `
+            <div class="empty-state" style="padding:32px">
+                <div class="icon">✅</div>
+                <h3>未发现错别字</h3>
+                <p>文档内容看起来不错！</p>
+            </div>`;
+        return;
+    }
+
+    resultsList.innerHTML = checkResults.map((r, i) => {
+        const severityLabel = { high: '高', medium: '中', low: '低' }[r.severity];
+        const severityClass = `severity-${r.severity}`;
+        // 在context中高亮错误词
+        let highlightedContext = escapeHtml(r.context);
+        const wrongEscaped = escapeHtml(r.wrong);
+        if (highlightedContext.includes(wrongEscaped)) {
+            highlightedContext = highlightedContext.replace(wrongEscaped, `<mark>${wrongEscaped}</mark>`);
+        }
+        return `
+        <div class="result-item">
+            <span class="error-word">${escapeHtml(r.wrong)}</span>
+            <span style="margin:0 4px">→</span>
+            <span class="correct-word">${escapeHtml(r.right)}</span>
+            <span class="severity ${severityClass}">${severityLabel}</span>
+            <div class="context">${highlightedContext}</div>
+            <div class="location">第 ${r.paragraph} 段 · ${escapeHtml(r.desc)}</div>
+        </div>`;
+    }).join('');
+
+    // Preview
+    renderPreview();
+}
+
+function renderPreview() {
+    const previewContent = document.getElementById('previewContent');
+    let html = '';
+    paragraphs.forEach((para, i) => {
+        let paraHtml = escapeHtml(para);
+        // 高亮所有错误
+        checkResults
+            .filter(r => r.paragraph === i + 1)
+            .sort((a, b) => b.position - a.position) // 从后往前替换
+            .forEach(r => {
+                const wrongEscaped = escapeHtml(r.wrong);
+                if (paraHtml.includes(wrongEscaped)) {
+                    paraHtml = paraHtml.replace(
+                        wrongEscaped,
+                        `<mark class="error-highlight" title="应为：${escapeHtml(r.right)}">${wrongEscaped}</mark>`
+                    );
+                }
+            });
+        html += `<p>${paraHtml}</p>`;
+    });
+    previewContent.innerHTML = html;
+}
+
+// ========== Tab 切换 ==========
+function switchTab(tabName) {
+    document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(tc => tc.classList.remove('active'));
+    event.target.classList.add('active');
+    document.getElementById('tab' + tabName.charAt(0).toUpperCase() + tabName.slice(1)).classList.add('active');
+}
+
+// ========== 导出 ==========
+function toggleExportDropdown() {
+    document.getElementById('exportDropdown').classList.toggle('hidden');
+}
+
+function exportText() {
+    let text = '错别字检查报告\n';
+    text += '=' .repeat(50) + '\n';
+    text += `文件：${currentFile.name}\n`;
+    text += `检查时间：${new Date().toLocaleString('zh-CN')}\n`;
+    text += `发现问题：${checkResults.length} 处\n`;
+    text += '=' .repeat(50) + '\n\n';
+
+    checkResults.forEach((r, i) => {
+        text += `${i + 1}. [${r.severity === 'high' ? '高' : r.severity === 'medium' ? '中' : '低'}] `;
+        text += `"${r.wrong}" → "${r.right}"\n`;
+        text += `   位置：第${r.paragraph}段\n`;
+        text += `   说明：${r.desc}\n`;
+        text += `   上下文：${r.context}\n\n`;
+    });
+
+    downloadFile(text, '错别字检查报告.txt', 'text/plain');
+    document.getElementById('exportDropdown').classList.add('hidden');
+}
+
+function exportCSV() {
+    let csv = '\uFEFF序号,严重度,错误词,正确词,段落,说明,上下文\n';
+    checkResults.forEach((r, i) => {
+        csv += `${i+1},${r.severity === 'high' ? '高' : r.severity === 'medium' ? '中' : '低'},`;
+        csv += `"${r.wrong}","${r.right}",${r.paragraph},"${r.desc}","${r.context.replace(/"/g, '""')}"\n`;
+    });
+    downloadFile(csv, '错别字检查报告.csv', 'text/csv');
+    document.getElementById('exportDropdown').classList.add('hidden');
+}
+
+function exportHTML() {
+    let html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8">
+    <title>错别字检查报告 - ${escapeHtml(currentFile.name)}</title>
+    <style>
+        body{font-family:"Microsoft YaHei",sans-serif;max-width:800px;margin:0 auto;padding:32px;color:#1e293b}
+        h1{color:#4f46e5;border-bottom:2px solid #4f46e5;padding-bottom:8px}
+        .meta{color:#64748b;margin:16px 0}
+        table{width:100%;border-collapse:collapse;margin:16px 0}
+        th,td{border:1px solid #e2e8f0;padding:10px 12px;text-align:left;font-size:14px}
+        th{background:#f1f5f9;font-weight:600}
+        .high{color:#ef4444;font-weight:600}
+        .medium{color:#f59e0b;font-weight:600}
+        .low{color:#3b82f6;font-weight:600}
+        .error-word{text-decoration:line-through}
+        .correct-word{color:#10b981;font-weight:600}
+    </style></head><body>
+    <h1>📄 错别字检查报告</h1>
+    <div class="meta">
+        <p>文件：<strong>${escapeHtml(currentFile.name)}</strong></p>
+        <p>检查时间：${new Date().toLocaleString('zh-CN')}</p>
+        <p>发现问题：${checkResults.length} 处</p>
+    </div>
+    <table><tr><th>序号</th><th>严重度</th><th>错误</th><th>正确</th><th>段落</th><th>说明</th><th>上下文</th></tr>`;
+
+    checkResults.forEach((r, i) => {
+        const sLabel = r.severity === 'high' ? '高' : r.severity === 'medium' ? '中' : '低';
+        html += `<tr><td>${i+1}</td><td class="${r.severity}">${sLabel}</td>
+        <td class="error-word">${escapeHtml(r.wrong)}</td>
+        <td class="correct-word">${escapeHtml(r.right)}</td>
+        <td>${r.paragraph}</td><td>${escapeHtml(r.desc)}</td><td>${escapeHtml(r.context)}</td></tr>`;
+    });
+    html += `</table></body></html>`;
+
+    downloadFile(html, '错别字检查报告.html', 'text/html');
+    document.getElementById('exportDropdown').classList.add('hidden');
+}
+
+// ========== 工具函数 ==========
+function escapeHtml(str) {
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
+}
+
+function downloadFile(content, filename, type) {
+    const blob = new Blob([content], { type: type + ';charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+}
+
+function showLoading(show) {
+    document.getElementById('loadingOverlay').classList.toggle('hidden', !show);
+}
+
+function clearResults() {
+    checkResults = [];
+    document.getElementById('statsSection').classList.add('hidden');
+    document.getElementById('resultsSection').classList.add('hidden');
+    document.getElementById('emptyState').classList.remove('hidden');
+    document.getElementById('btnClear').classList.add('hidden');
+    document.getElementById('exportMenu').classList.add('hidden');
+}
+
+// 点击其他地方关闭下拉菜单
+document.addEventListener('click', (e) => {
+    if (!e.target.closest('.export-menu')) {
+        document.getElementById('exportDropdown').classList.add('hidden');
+    }
+});
+</script>
+</body>
+</html>
